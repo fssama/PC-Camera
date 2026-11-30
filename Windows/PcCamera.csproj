@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AssemblyName>PC-Camera</AssemblyName>
+    <AssemblyTitle>电脑摄像头</AssemblyTitle>
+    <Version>1.1.0</Version>
+  </PropertyGroup>
+</Project>

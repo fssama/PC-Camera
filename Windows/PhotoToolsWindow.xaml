@@ -1,0 +1,56 @@
+<Window x:Class="PcCamera.PhotoToolsWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="处理已有照片" Width="940" Height="620" MinWidth="680" MinHeight="500"
+        WindowStartupLocation="CenterOwner" Background="#10171E" Foreground="#EBF1F4"
+        FontFamily="Microsoft YaHei UI" UseLayoutRounding="True">
+  <Grid Margin="22">
+    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+    <DockPanel Margin="0,0,0,14">
+      <Button x:Name="Choose" DockPanel.Dock="Right" Content="选择照片…" Click="PickPhoto"/>
+      <StackPanel VerticalAlignment="Center" Margin="0,0,12,0">
+        <TextBlock Text="处理已有照片" FontSize="22" FontWeight="SemiBold"/>
+        <TextBlock x:Name="SourceName" Text="JPEG 或 PNG" Foreground="#B3C5CC" TextTrimming="CharacterEllipsis"/>
+      </StackPanel>
+    </DockPanel>
+    <Grid Grid.Row="1">
+      <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="14"/><ColumnDefinition Width="229"/></Grid.ColumnDefinitions>
+      <Border Background="#090E12" CornerRadius="9" Padding="4">
+        <Grid>
+          <TextBlock x:Name="Empty" Text="选择一张照片以预览" Foreground="#9EB3BE" VerticalAlignment="Center" HorizontalAlignment="Center"/>
+          <Viewbox x:Name="Viewer" Stretch="Uniform" Visibility="Collapsed">
+            <Grid x:Name="Surface" ClipToBounds="True" Background="Transparent" Cursor="Cross"
+                  MouseLeftButtonDown="StartDrag" MouseMove="DragSelection" MouseLeftButtonUp="FinishDrag"
+                  LostMouseCapture="CancelDrag">
+              <Image x:Name="Picture" Stretch="Fill" IsHitTestVisible="False"/>
+              <Canvas IsHitTestVisible="False"><Rectangle x:Name="Selection" Visibility="Collapsed" Stroke="#68E7C2" Fill="#3368E7C2"/></Canvas>
+            </Grid>
+          </Viewbox>
+        </Grid>
+      </Border>
+      <Border Grid.Column="2" Background="#1A262E" CornerRadius="9" Padding="15">
+        <ScrollViewer VerticalScrollBarVisibility="Auto">
+          <StackPanel>
+            <TextBlock Text="处理电脑" FontWeight="SemiBold" FontSize="15"/>
+            <TextBlock x:Name="DeviceLabel" Foreground="#82EDD2" TextWrapping="Wrap" Margin="0,7,0,0"/>
+            <TextBlock x:Name="HostHint" Text="写入 HostComputer 字段" Foreground="#B2C3CA" Margin="0,5,0,17"/>
+            <TextBlock Text="裁去边缘标记" FontWeight="SemiBold" FontSize="15"/>
+            <TextBlock Text="可在图上拖动框选要保留的部分，也可以输入四边要裁掉的像素数。" Foreground="#B2C3CA" TextWrapping="Wrap" Margin="0,6,0,10"/>
+            <UniformGrid x:Name="MarginsPanel" Columns="2" IsEnabled="False">
+              <StackPanel Margin="0,0,6,6"><Label Target="{Binding ElementName=LeftEdge}" Foreground="#C0D2D7" Padding="0,1">左</Label><TextBox x:Name="LeftEdge" Text="0" TextChanged="MarginsChanged"/></StackPanel>
+              <StackPanel Margin="0,0,0,6"><Label Target="{Binding ElementName=RightEdge}" Foreground="#C0D2D7" Padding="0,1">右</Label><TextBox x:Name="RightEdge" Text="0" TextChanged="MarginsChanged"/></StackPanel>
+              <StackPanel Margin="0,0,6,6"><Label Target="{Binding ElementName=TopEdge}" Foreground="#C0D2D7" Padding="0,1">上</Label><TextBox x:Name="TopEdge" Text="0" TextChanged="MarginsChanged"/></StackPanel>
+              <StackPanel Margin="0,0,0,6"><Label Target="{Binding ElementName=BottomEdge}" Foreground="#C0D2D7" Padding="0,1">下</Label><TextBox x:Name="BottomEdge" Text="0" TextChanged="MarginsChanged"/></StackPanel>
+            </UniformGrid>
+            <Button x:Name="Reset" Content="恢复整张" HorizontalAlignment="Left" Padding="11,6" Margin="0,5,0,0" Click="ResetCrop" IsEnabled="False"/>
+            <TextBlock x:Name="Dimensions" Foreground="#B2C3CA" Margin="0,10,0,0" TextWrapping="Wrap"/>
+          </StackPanel>
+        </ScrollViewer>
+      </Border>
+    </Grid>
+    <DockPanel Grid.Row="2" Margin="0,13,0,0">
+      <Button x:Name="SaveButton" DockPanel.Dock="Right" Content="另存副本…" IsEnabled="False" Click="Export" Background="#68E7C2" Foreground="#102820" FontWeight="Bold"/>
+      <TextBlock x:Name="Status" Text="只添加电脑信息时，四边均保留 0。" VerticalAlignment="Center" Foreground="#C3D5DB" Margin="0,0,12,0"/>
+    </DockPanel>
+  </Grid>
+</Window>

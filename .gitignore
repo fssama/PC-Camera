@@ -1,0 +1,16 @@
+**/bin/
+**/obj/
+.vs/
+dist/
+.native-objects/
+.apk-build/
+keys/
+signing/
+*.p12
+*.pfx
+*.jks
+*.keystore
+*.dpapi
+*.apk
+*.idsig
+*.user

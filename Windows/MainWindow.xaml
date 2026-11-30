@@ -1,0 +1,88 @@
+<Window x:Class="PcCamera.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="电脑摄像头" Width="1040" Height="690" MinWidth="760" MinHeight="610"
+        Background="#10171E" Foreground="#EBF1F4" FontFamily="Microsoft YaHei UI"
+        WindowStartupLocation="CenterScreen" UseLayoutRounding="True">
+  <Window.Resources>
+    <Style TargetType="Button">
+      <Setter Property="Background" Value="#24343D"/>
+      <Setter Property="Foreground" Value="#E8F3F2"/>
+      <Setter Property="BorderThickness" Value="1"/>
+      <Setter Property="BorderBrush" Value="#344954"/>
+      <Setter Property="Padding" Value="16,10"/>
+      <Setter Property="FontSize" Value="13"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Border x:Name="Surface" CornerRadius="7" Background="{TemplateBinding Background}" BorderThickness="{TemplateBinding BorderThickness}"
+                    BorderBrush="{TemplateBinding BorderBrush}" Padding="{TemplateBinding Padding}">
+              <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Surface" Property="Opacity" Value=".8"/></Trigger>
+              <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Surface" Property="Opacity" Value=".35"/></Trigger>
+              <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Surface" Property="BorderBrush" Value="#53E1BA"/></Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+    <Style TargetType="TextBlock"><Setter Property="TextWrapping" Value="Wrap"/></Style>
+  </Window.Resources>
+  <Grid Margin="26,22,26,20">
+    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+    <DockPanel Margin="0,0,0,18">
+      <Border DockPanel.Dock="Right" Background="#203039" CornerRadius="13" Padding="12,5" VerticalAlignment="Center">
+        <StackPanel Orientation="Horizontal">
+          <Ellipse x:Name="StatusDot" Width="7" Height="7" Margin="0,0,8,0" Fill="#A7B8C1"/>
+          <TextBlock x:Name="StatusLabel" Text="未连接" Foreground="#DAE8EA" FontSize="12"/>
+        </StackPanel>
+      </Border>
+      <TextBlock Text="电脑摄像头" FontSize="25" FontWeight="SemiBold"/>
+    </DockPanel>
+    <Grid Grid.Row="1">
+      <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="16"/><ColumnDefinition Width="264"/></Grid.ColumnDefinitions>
+      <Border Background="#0A1015" BorderBrush="#23343D" BorderThickness="1" CornerRadius="12" ClipToBounds="True">
+        <Grid Margin="3">
+          <Image x:Name="Preview" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality" AutomationProperties.Name="实时预览"/>
+          <StackPanel x:Name="EmptyPreview" HorizontalAlignment="Center" VerticalAlignment="Center">
+            <TextBlock Text="实时预览" Foreground="#ECF4F5" FontSize="20" FontWeight="SemiBold" TextAlignment="Center"/>
+            <TextBlock x:Name="EmptyHint" Text="启动局域网连接后即可配对" Foreground="#97AAB5" FontSize="13" Margin="0,8,0,0" TextAlignment="Center"/>
+          </StackPanel>
+        </Grid>
+      </Border>
+      <Border Grid.Column="2" Background="#17222A" BorderBrush="#273942" BorderThickness="1" CornerRadius="12" Padding="17">
+        <StackPanel>
+          <TextBlock Text="局域网连接" FontSize="16" FontWeight="SemiBold" Margin="0,0,0,13"/>
+          <TextBlock Text="本机地址" Foreground="#A6B9C3" FontSize="12" Margin="0,0,0,5"/>
+          <ComboBox x:Name="AddressBox" AutomationProperties.Name="本机地址" Height="29" Margin="0,0,0,8" DisplayMemberPath="Description"/>
+          <TextBlock x:Name="PortLabel" Foreground="#A6B9C3" FontSize="12" Text="端口 49213" Margin="0,0,0,10"/>
+          <WrapPanel Margin="0,0,0,12">
+            <Button x:Name="ConnectButton" Content="启动连接" Click="ToggleConnection" Padding="12,8"/>
+            <Button x:Name="RefreshButton" Content="刷新地址" Click="RefreshAddressesClick" Margin="7,0,0,0" Padding="10,8"/>
+          </WrapPanel>
+          <TextBlock Text="配对码" Foreground="#A6B9C3" FontSize="12" Margin="0,0,0,4"/>
+          <TextBox x:Name="PairingLabel" AutomationProperties.Name="配对码" IsReadOnly="True" Text="—" BorderThickness="0" Padding="3,5"
+                   Background="#101A21" Foreground="#8DF2D3" FontFamily="Consolas" FontSize="15" HorizontalContentAlignment="Center"/>
+          <TextBlock x:Name="PairHint" FontSize="12" Foreground="#A6B9C3" Margin="0,8,0,15" Text="每次启动连接都会生成新配对码。"/>
+          <Border BorderBrush="#2D414B" BorderThickness="0,1,0,0" Padding="0,13,0,0">
+            <StackPanel>
+              <TextBlock Text="系统摄像头" FontSize="14" FontWeight="SemiBold"/>
+              <TextBlock x:Name="VirtualStatus" Foreground="#A6B9C3" FontSize="12" Margin="0,6,0,0"/>
+              <Button x:Name="VirtualButton" Content="设置系统接入" Click="ConfigureVirtual" HorizontalAlignment="Left" Padding="10,7" Margin="0,8,0,0"/>
+            </StackPanel>
+          </Border>
+        </StackPanel>
+      </Border>
+    </Grid>
+    <Grid Grid.Row="2" Margin="0,15,0,0">
+      <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+      <TextBlock x:Name="Message" Text="照片保存在电脑本地" Foreground="#ABC0C9" FontSize="12" VerticalAlignment="Center" Margin="0,0,12,0"/>
+      <Button Grid.Column="1" Content="打开照片" Click="OpenFolder" Margin="0,0,10,0"/>
+      <Button Grid.Column="2" Content="处理已有照片" Click="OpenPhotoTools" Margin="0,0,10,0"/>
+      <Button Grid.Column="3" x:Name="Shutter" Content="拍照" Click="TakePhoto" IsEnabled="False" Background="#68E7C2" Foreground="#102820"
+              BorderBrush="#68E7C2" FontWeight="Bold" Padding="28,11" IsDefault="True"/>
+    </Grid>
+  </Grid>
+</Window>
