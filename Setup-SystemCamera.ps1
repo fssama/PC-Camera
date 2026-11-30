@@ -4,7 +4,8 @@ $ErrorActionPreference = 'Stop'
 $rule = 'PC Camera Private LAN 49213'
 $app = Join-Path $PSScriptRoot 'PC-Camera.exe'
 $folder = Join-Path $env:ProgramFiles 'PC Camera'
-$installed = Join-Path $folder 'PcCameraSource.dll'
+$installed = Join-Path $folder 'PcCameraSource-1.2.dll'
+$legacy = Join-Path $folder 'PcCameraSource.dll'
 $registry = 'HKLM:\SOFTWARE\Classes\CLSID\{DF8B14D3-47F2-4630-8B9B-2CBCF3B5EE71}'
 $admin = [Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()
 
@@ -27,16 +28,24 @@ function Set-LanRule {
     New-NetFirewallRule @ruleOptions | Out-Null
 }
 
-function Invoke-Registration([bool]$remove) {
-    $argsLine = if ($remove) { '/s /u "' + $installed + '"' } else { '/s "' + $installed + '"' }
+function Invoke-Registration([bool]$remove, [string]$component = $installed) {
+    $argsLine = if ($remove) { '/s /u "' + $component + '"' } else { '/s "' + $component + '"' }
     $result = Start-Process -FilePath (Join-Path $env:windir 'System32\regsvr32.exe') -ArgumentList $argsLine -Wait -PassThru -WindowStyle Hidden
     if ($result.ExitCode) { throw "Component registration failed ($($result.ExitCode))." }
 }
 
 try {
     if ($Mode -eq 'Remove') {
-        if ((Test-Path -LiteralPath $registry) -and (Test-Path -LiteralPath $installed)) { Invoke-Registration $true }
-        if (Test-Path -LiteralPath $installed) { Remove-Item -LiteralPath $installed }
+        $server = Join-Path $registry 'InprocServer32'
+        if (Test-Path -LiteralPath $server) {
+            $registered = (Get-Item -LiteralPath $server).GetValue('')
+            if ($registered -in @($installed, $legacy) -and (Test-Path -LiteralPath $registered)) {
+                Invoke-Registration $true $registered
+            }
+        }
+        foreach ($component in @($installed, $legacy)) {
+            if (Test-Path -LiteralPath $component) { Remove-Item -LiteralPath $component }
+        }
         if ((Test-Path -LiteralPath $folder) -and !(Get-ChildItem -LiteralPath $folder -Force)) {
             Remove-Item -LiteralPath $folder
         }

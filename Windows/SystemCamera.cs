@@ -8,7 +8,7 @@ internal sealed class SystemCamera
 {
     public const string SourceId = "{DF8B14D3-47F2-4630-8B9B-2CBCF3B5EE71}";
     private static readonly string DllPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
-        "PC Camera", "PcCameraSource.dll");
+        "PC Camera", "PcCameraSource-1.2.dll");
     private nint module;
     public bool Active { get; private set; }
     public bool Installed

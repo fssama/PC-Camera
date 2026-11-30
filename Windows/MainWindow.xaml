@@ -48,7 +48,7 @@
           <Image x:Name="Preview" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality" AutomationProperties.Name="实时预览"/>
           <StackPanel x:Name="EmptyPreview" HorizontalAlignment="Center" VerticalAlignment="Center">
             <TextBlock Text="实时预览" Foreground="#ECF4F5" FontSize="20" FontWeight="SemiBold" TextAlignment="Center"/>
-            <TextBlock x:Name="EmptyHint" Text="启动局域网连接后即可配对" Foreground="#97AAB5" FontSize="13" Margin="0,8,0,0" TextAlignment="Center"/>
+            <TextBlock x:Name="EmptyHint" Text="启动局域网连接后即可接收画面" Foreground="#97AAB5" FontSize="13" Margin="0,8,0,0" TextAlignment="Center"/>
           </StackPanel>
         </Grid>
       </Border>
@@ -62,10 +62,16 @@
             <Button x:Name="ConnectButton" Content="启动连接" Click="ToggleConnection" Padding="12,8"/>
             <Button x:Name="RefreshButton" Content="刷新地址" Click="RefreshAddressesClick" Margin="7,0,0,0" Padding="10,8"/>
           </WrapPanel>
-          <TextBlock Text="配对码" Foreground="#A6B9C3" FontSize="12" Margin="0,0,0,4"/>
-          <TextBox x:Name="PairingLabel" AutomationProperties.Name="配对码" IsReadOnly="True" Text="—" BorderThickness="0" Padding="3,5"
-                   Background="#101A21" Foreground="#8DF2D3" FontFamily="Consolas" FontSize="15" HorizontalContentAlignment="Center"/>
-          <TextBlock x:Name="PairHint" FontSize="12" Foreground="#A6B9C3" Margin="0,8,0,15" Text="每次启动连接都会生成新配对码。"/>
+          <TextBlock x:Name="ConnectionHint" FontSize="12" Foreground="#ABC0C9" Margin="0,0,0,11"
+                     AutomationProperties.LiveSetting="Polite" Text="两端接入同一局域网，在手机端输入本机地址。"/>
+          <WrapPanel x:Name="ApprovalButtons" Visibility="Collapsed" Margin="0,0,0,12">
+            <Button Content="允许连接" Click="AllowConnection" Padding="10,7" Background="#256052"/>
+            <Button Content="拒绝" Click="DeclineConnection" Margin="7,0,0,0" Padding="10,7"/>
+          </WrapPanel>
+          <StackPanel x:Name="LensPanel" Visibility="Collapsed" Margin="0,0,0,12">
+            <TextBlock Text="镜头" Foreground="#ABC0C9" FontSize="12" Margin="0,0,0,5"/>
+            <ComboBox x:Name="LensBox" AutomationProperties.Name="镜头" Height="29" SelectionChanged="SelectLens"/>
+          </StackPanel>
           <Border BorderBrush="#2D414B" BorderThickness="0,1,0,0" Padding="0,13,0,0">
             <StackPanel>
               <TextBlock Text="系统摄像头" FontSize="14" FontWeight="SemiBold"/>

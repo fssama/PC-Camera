@@ -66,9 +66,23 @@ bool FrameGenerator::ReadFrame() noexcept
 
 HRESULT FrameGenerator::Generate(IMFSample* sample, REFGUID format) noexcept
 {
-    const auto now = GetTickCount64();
-    if (_deliverAt > now) Sleep(static_cast<DWORD>(_deliverAt - now));
-    _deliverAt = GetTickCount64() + 32;
+    constexpr MFTIME frameDuration = 333333; // 30 fps, in 100 ns units.
+    auto now = MFGetSystemTime();
+    if (_deliverAt > now)
+    {
+        if (!_frameTimer)
+            _frameTimer.reset(CreateWaitableTimerExW(nullptr, nullptr,
+                CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_MODIFY_STATE | SYNCHRONIZE));
+        LARGE_INTEGER remaining{};
+        remaining.QuadPart = now - _deliverAt;
+        if (_frameTimer && SetWaitableTimer(_frameTimer.get(), &remaining, 0, nullptr, nullptr, FALSE))
+            WaitForSingleObject(_frameTimer.get(), INFINITE);
+        else
+            Sleep(static_cast<DWORD>((-remaining.QuadPart + 9999) / 10000));
+        now = MFGetSystemTime();
+    }
+    if (_deliverAt == 0 || now - _deliverAt >= frameDuration) _deliverAt = now;
+    _deliverAt += frameDuration;
 
     if (!ReadFrame()) std::fill(_pixels.begin(), _pixels.end(), 0);
     wil::com_ptr_nothrow<IMFMediaBuffer> mediaBuffer;
@@ -101,5 +115,5 @@ HRESULT FrameGenerator::Generate(IMFSample* sample, REFGUID format) noexcept
     RETURN_IF_FAILED(mediaBuffer->SetCurrentLength(format == MFVideoFormat_NV12
         ? CameraWidth * CameraHeight * 3 / 2 : CameraWidth * CameraHeight * 4));
     RETURN_IF_FAILED(sample->SetSampleTime(MFGetSystemTime()));
-    return sample->SetSampleDuration(333333);
+    return sample->SetSampleDuration(frameDuration);
 }

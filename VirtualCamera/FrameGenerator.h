@@ -10,8 +10,9 @@ class FrameGenerator
     std::vector<BYTE> _pixels = std::vector<BYTE>(CameraWidth * CameraHeight * 4);
     wil::unique_hfile _pipe;
     wil::unique_handle _ioEvent;
+    wil::unique_handle _frameTimer;
     ULONGLONG _retryAt = 0;
-    ULONGLONG _deliverAt = 0;
+    MFTIME _deliverAt = 0;
 
     bool Exchange(bool write, BYTE* data, DWORD size, ULONGLONG deadline) noexcept;
     bool ReadFrame() noexcept;

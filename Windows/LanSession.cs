@@ -5,9 +5,9 @@ using System.Net.NetworkInformation;
 using System.Net.Security;
 using System.Net.Sockets;
 using System.Security.Authentication;
-using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
+using System.Threading.Channels;
 
 namespace PcCamera;
 
@@ -33,7 +33,9 @@ internal sealed record LanAddress(IPAddress Address, int Prefix, string Descript
         .ToArray();
 }
 
-internal sealed record CameraFrame(byte[] Jpeg, int QuarterTurns);
+internal sealed record CameraFrame(byte[] Jpeg, int QuarterTurns, int LensRevision = 0);
+internal sealed record ConnectionRequest(IPAddress Address, TaskCompletionSource<bool> Decision);
+
 internal sealed class LanSession : IDisposable
 {
     public const int Port = 49213;
@@ -42,13 +44,18 @@ internal sealed class LanSession : IDisposable
     private readonly CancellationTokenSource stop = new();
     private readonly CancellationToken cancellation;
     private readonly X509Certificate2 certificate;
-    private readonly byte[] secret = Encoding.ASCII.GetBytes(Convert.ToHexString(RandomNumberGenerator.GetBytes(4)));
+    private readonly SemaphoreSlim commandGate = new(1);
+    private readonly Channel<CameraFrame> previews = Channel.CreateBounded<CameraFrame>(
+        new BoundedChannelOptions(1) { SingleReader = true, SingleWriter = true, FullMode = BoundedChannelFullMode.DropOldest });
     private SslStream? channel;
     private (int Id, TaskCompletionSource<CameraFrame> Result)? pending;
     private readonly object captureGate = new();
     private int request;
-    public string Code { get; }
-    public event Action? Paired;
+    private int lensRevision;
+    public event Action<ConnectionRequest?>? ApprovalChanged;
+    public event Action? Connected;
+    public event Action<string[]>? Lenses;
+    public event Action<int, int>? ActiveLens;
     public event Action<CameraFrame>? Preview;
     public event Action<string>? Ended;
 
@@ -56,24 +63,26 @@ internal sealed class LanSession : IDisposable
     {
         this.address = address;
         cancellation = stop.Token;
-        using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
-        var identity = new CertificateRequest("CN=PC Camera", key, HashAlgorithmName.SHA256);
-        identity.CertificateExtensions.Add(new X509KeyUsageExtension(X509KeyUsageFlags.DigitalSignature, true));
-        using var generated = identity.CreateSelfSigned(DateTimeOffset.UtcNow.AddMinutes(-2), DateTimeOffset.UtcNow.AddDays(1));
-        // Schannel requires a non-ephemeral key handle. UserKeySet without PersistKeySet
-        // lets Windows release the imported key when this certificate is disposed.
-        string password = Convert.ToHexString(RandomNumberGenerator.GetBytes(24));
-        byte[] pfx = generated.Export(X509ContentType.Pfx, password);
-        try { certificate = new X509Certificate2(pfx, password, X509KeyStorageFlags.UserKeySet); }
-        finally { CryptographicOperations.ZeroMemory(pfx); }
-        string code = Convert.ToHexString(SHA256.HashData(certificate.RawData).AsSpan(0, 8)) + Encoding.ASCII.GetString(secret);
-        Code = string.Join("-", Enumerable.Range(0, 6).Select(index => code.Substring(index * 4, 4)));
+        certificate = LanIdentity.Open();
         listener = new TcpListener(address.Address, port);
         try { listener.Start(6); }
         catch { certificate.Dispose(); stop.Dispose(); throw; }
     }
 
-    public void Start() => _ = Task.Run(RunAsync);
+    public void Start()
+    {
+        _ = Task.Run(DispatchPreviewsAsync);
+        _ = Task.Run(RunAsync);
+    }
+
+    private async Task DispatchPreviewsAsync()
+    {
+        await foreach (CameraFrame frame in previews.Reader.ReadAllAsync())
+        {
+            if (cancellation.IsCancellationRequested) break;
+            Preview?.Invoke(frame);
+        }
+    }
 
     public async Task<CameraFrame> CaptureAsync()
     {
@@ -87,12 +96,9 @@ internal sealed class LanSession : IDisposable
         }
         try
         {
-            byte[] command = new byte[4];
-            BinaryPrimitives.WriteInt32BigEndian(command, id);
             using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
             deadline.CancelAfter(TimeSpan.FromSeconds(8));
-            await live.WriteAsync(command, deadline.Token).ConfigureAwait(false);
-            await live.FlushAsync(deadline.Token).ConfigureAwait(false);
+            await WriteCommand(live, id, deadline.Token).ConfigureAwait(false);
             return await result.Task.WaitAsync(deadline.Token).ConfigureAwait(false);
         }
         finally
@@ -100,6 +106,28 @@ internal sealed class LanSession : IDisposable
             lock (captureGate)
                 if (pending?.Id == id) pending = null;
         }
+    }
+
+    public async Task SelectLensAsync(int index)
+    {
+        if (index is < 0 or >= 64) throw new ArgumentOutOfRangeException(nameof(index));
+        var live = Volatile.Read(ref channel) ?? throw new IOException("连接已断开。");
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
+        deadline.CancelAfter(TimeSpan.FromSeconds(3));
+        await WriteCommand(live, -index - 1, deadline.Token).ConfigureAwait(false);
+    }
+
+    private async Task WriteCommand(SslStream live, int value, CancellationToken token)
+    {
+        byte[] command = new byte[4];
+        BinaryPrimitives.WriteInt32BigEndian(command, value);
+        await commandGate.WaitAsync(token).ConfigureAwait(false);
+        try
+        {
+            await live.WriteAsync(command, token).ConfigureAwait(false);
+            await live.FlushAsync(token).ConfigureAwait(false);
+        }
+        finally { commandGate.Release(); }
     }
 
     private async Task RunAsync()
@@ -123,13 +151,9 @@ internal sealed class LanSession : IDisposable
                             ServerCertificate = certificate,
                             EnabledSslProtocols = SslProtocols.Tls12 | SslProtocols.Tls13
                         }, timeout.Token);
-                        byte[] hello = new byte[12];
+                        byte[] hello = new byte[4];
                         await tls.ReadExactlyAsync(hello, timeout.Token);
-                        if (!hello.AsSpan(0, 4).SequenceEqual("PCC1"u8) ||
-                            !CryptographicOperations.FixedTimeEquals(hello.AsSpan(4), secret))
-                            continue;
-                        await tls.WriteAsync(new byte[] { 1 }, timeout.Token);
-                        await tls.FlushAsync(timeout.Token);
+                        if (!hello.AsSpan().SequenceEqual("PCC2"u8)) continue;
                     }
                     catch (Exception error) when (!cancellation.IsCancellationRequested &&
                         error is IOException or AuthenticationException or OperationCanceledException)
@@ -137,9 +161,24 @@ internal sealed class LanSession : IDisposable
                         continue;
                     }
                 }
+                try
+                {
+                    using var approvalDeadline = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
+                    approvalDeadline.CancelAfter(TimeSpan.FromSeconds(27));
+                    bool allowed = await ApproveAsync(tls, client.Client, remote.Address, approvalDeadline.Token);
+                    await tls.WriteAsync(new byte[] { allowed ? (byte)1 : (byte)2 }, approvalDeadline.Token);
+                    await tls.FlushAsync(approvalDeadline.Token);
+                    if (!allowed) continue;
+                }
+                catch (Exception error) when (!cancellation.IsCancellationRequested &&
+                    error is IOException or SocketException or OperationCanceledException)
+                {
+                    continue;
+                }
                 listener.Stop();
+                if (cancellation.IsCancellationRequested) break;
                 Volatile.Write(ref channel, tls);
-                Paired?.Invoke();
+                Connected?.Invoke();
                 await ReceiveAsync(tls);
                 break;
             }
@@ -153,11 +192,38 @@ internal sealed class LanSession : IDisposable
         finally
         {
             Volatile.Write(ref channel, null);
+            previews.Writer.TryComplete();
             lock (captureGate) pending?.Result.TrySetException(new IOException("连接已断开。"));
             listener.Stop();
             certificate.Dispose();
             if (!cancellation.IsCancellationRequested) Ended?.Invoke(reason);
         }
+    }
+
+    private async Task<bool> ApproveAsync(SslStream tls, Socket socket, IPAddress remote, CancellationToken token)
+    {
+        var approval = new ConnectionRequest(remote, new(TaskCreationOptions.RunContinuationsAsynchronously));
+        var handler = ApprovalChanged;
+        if (handler is null) return false;
+        await tls.WriteAsync(new byte[] { 0 }, token);
+        await tls.FlushAsync(token);
+        handler(approval);
+        try
+        {
+            long deadline = Environment.TickCount64 + 25_000;
+            while (true)
+            {
+                if (socket.Poll(0, SelectMode.SelectRead) && socket.Available == 0)
+                    throw new EndOfStreamException();
+                if (approval.Decision.Task.IsCompleted) return await approval.Decision.Task;
+                long remaining = deadline - Environment.TickCount64;
+                if (remaining <= 0) return false;
+                var pulse = Task.Delay((int)Math.Min(remaining, 200), token);
+                await Task.WhenAny(approval.Decision.Task, pulse);
+                token.ThrowIfCancellationRequested();
+            }
+        }
+        finally { handler(null); }
     }
 
     private async Task ReceiveAsync(SslStream tls)
@@ -166,7 +232,7 @@ internal sealed class LanSession : IDisposable
         while (true)
         {
             using var idle = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
-            idle.CancelAfter(TimeSpan.FromSeconds(12));
+            idle.CancelAfter(TimeSpan.FromSeconds(25));
             await tls.ReadExactlyAsync(header, idle.Token);
             int type = header[0];
             int id = BinaryPrimitives.ReadInt32BigEndian(header.AsSpan(1, 4));
@@ -177,13 +243,24 @@ internal sealed class LanSession : IDisposable
                 1 => id == 0 && size is > 0 and <= 512 * 1024,
                 2 => id > 0 && size is > 0 and <= 16 * 1024 * 1024,
                 3 => id > 0 && size == 0,
+                4 => rotation == 0 && id is > 0 and <= 64 && size is > 0 and <= 8192,
+                5 => rotation == 0 && id is > 0 and <= 64 && size == 0,
                 _ => false
             });
             if (!valid) throw new IOException("无效的图像数据。");
             byte[] bytes = new byte[size];
             await tls.ReadExactlyAsync(bytes, idle.Token);
             if (type == 1)
-                Preview?.Invoke(new CameraFrame(bytes, rotation));
+                previews.Writer.TryWrite(new CameraFrame(bytes, rotation, lensRevision));
+            else if (type == 4)
+            {
+                string[] choices = Encoding.UTF8.GetString(bytes).Split('\n');
+                if (choices.Length != id || choices.Any(name => name.Length is < 1 or > 70 || name.Any(char.IsControl)))
+                    throw new IOException("镜头列表格式无效。");
+                Lenses?.Invoke(choices);
+            }
+            else if (type == 5)
+                ActiveLens?.Invoke(id - 1, ++lensRevision);
             else
                 lock (captureGate)
                     if (pending?.Id == id)

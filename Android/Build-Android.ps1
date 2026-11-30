@@ -35,7 +35,7 @@ try {
     Copy-Item -LiteralPath $PlatformJar -Destination 'platform.jar' -Force
     Invoke-BuildTool (Join-Path $BuildTools 'aapt2.exe') @('compile','--dir','res','-o','res.zip')
     Invoke-BuildTool (Join-Path $BuildTools 'aapt2.exe') @('link','-I','platform.jar','--manifest',
-        'AndroidManifest.xml','--version-code','1','--version-name','1.0.0','-o','unsigned.apk','res.zip')
+        'AndroidManifest.xml','--version-code','2','--version-name','1.2.0','-o','unsigned.apk','res.zip')
     Copy-Item -LiteralPath $unsigned -Destination $unaligned -Force
     Invoke-BuildTool 'jar' @('uf', $unaligned, 'classes.dex')
     Invoke-BuildTool (Join-Path $BuildTools 'zipalign.exe') @('-f','4','unaligned.apk','aligned.apk')

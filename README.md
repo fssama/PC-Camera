@@ -2,6 +2,8 @@
 
 Windows 端通过局域网 TLS 会话接收实时画面，电脑端快门向 Android 端请求一张静态照片。发布包附带 Windows 11 Media Foundation 虚拟摄像头组件，可为支持的软件提供视频输入。
 
+1.2.0 将实时预览目标提高到 30 fps。两端均可选择 Camera2 开放的镜头。连接时在手机输入电脑地址，并在 Windows 端允许请求。首次连接后手机会记住电脑证书。两端需要使用相同版本的连接协议。
+
 - `Windows` 是 C# WPF 桌面程序。连接控制和拍照处理在 Windows 进程内运行。
 - `Android` 是使用 Camera2 的 Android 应用。应用显示共享状态，并在界面进入后台时关闭相机和连接。
 - `VirtualCamera` 是编译为 x64 COM DLL 的 Media Foundation 源。它通过本机命名管道读取桌面程序提供的画面，断流后输出黑帧。

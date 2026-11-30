@@ -3,6 +3,7 @@ using System.IO;
 using System.Net.Sockets;
 using System.Runtime.InteropServices;
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Media;
 
 namespace PcCamera;
@@ -10,9 +11,16 @@ namespace PcCamera;
 public partial class MainWindow : Window
 {
     private LanSession? session;
+    private ConnectionRequest? connectionRequest;
     private VirtualFeed? virtualFeed;
     private readonly SystemCamera system = new();
     private bool previewActive;
+    private int displayedFrames;
+    private long frameIntervalStart;
+    private bool updatingLens;
+    private bool waitingForLens;
+    private int activeLensRevision;
+    private bool takingPhoto;
 
     public MainWindow()
     {
@@ -40,13 +48,36 @@ public partial class MainWindow : Window
         try
         {
             var next = new LanSession(address);
-            next.Paired += () => Dispatcher.InvokeAsync(() =>
+            next.ApprovalChanged += request => Dispatcher.InvokeAsync(() =>
             {
                 if (session != next) return;
-                SetStatus("已配对", "#6CE4C3");
-                PairingLabel.Text = "配对完成";
-                PairHint.Text = "连接结束后需重新配对。";
+                connectionRequest = request;
+                ApprovalButtons.Visibility = request is null ? Visibility.Collapsed : Visibility.Visible;
+                ConnectionHint.Text = request is null ? "等待手机发起连接。" : $"连接请求来自 {request.Address}，请确认是你的设备。";
+                SetStatus(request is null ? "等待连接" : "等待确认", "#F2C881");
+            });
+            next.Connected += () => Dispatcher.InvokeAsync(() =>
+            {
+                if (session != next) return;
+                SetStatus("已连接", "#6CE4C3");
+                ConnectionHint.Text = "已允许连接。";
                 EmptyHint.Text = "等待实时画面…";
+            });
+            next.Lenses += labels => Dispatcher.InvokeAsync(() =>
+            {
+                if (session != next) return;
+                LensBox.ItemsSource = labels;
+                LensPanel.Visibility = Visibility.Visible;
+            });
+            next.ActiveLens += (index, revision) => Dispatcher.InvokeAsync(() =>
+            {
+                if (session != next || index >= LensBox.Items.Count) return;
+                activeLensRevision = revision;
+                waitingForLens = false;
+                ClearPreview("等待所选镜头的画面…");
+                updatingLens = true;
+                LensBox.SelectedIndex = index;
+                updatingLens = false;
             });
             next.Preview += frame =>
             {
@@ -55,11 +86,12 @@ public partial class MainWindow : Window
                     var image = ImagePipeline.Decode(frame, 2_000_000);
                     Dispatcher.Invoke(() =>
                     {
-                        if (session != next) return;
+                        if (session != next || waitingForLens || frame.LensRevision != activeLensRevision) return;
                         Preview.Source = image;
                         EmptyPreview.Visibility = Visibility.Collapsed;
-                        if (!previewActive) Shutter.IsEnabled = true;
+                        if (!previewActive && !takingPhoto) Shutter.IsEnabled = true;
                         previewActive = true;
+                        UpdateFrameRate();
                         if (virtualFeed is not null) virtualFeed.Publish(ImagePipeline.VirtualFrame(image));
                     }, System.Windows.Threading.DispatcherPriority.Background);
                 }
@@ -71,20 +103,19 @@ public partial class MainWindow : Window
                 if (session == next) EndSession(reason);
             });
             session = next;
-            PairingLabel.Text = next.Code;
-            PairHint.Text = "在来源端输入本机地址和配对码。";
+            ConnectionHint.Text = "在手机端输入本机地址并发起连接。";
             AddressBox.IsEnabled = RefreshButton.IsEnabled = false;
             ConnectButton.Content = "停止连接";
-            EmptyHint.Text = "等待局域网配对";
+            EmptyHint.Text = "等待局域网连接";
             Message.Text = "请确保两端接入同一局域网。";
-            SetStatus("等待配对", "#F2C881");
+            SetStatus("等待连接", "#F2C881");
             next.Start();
         }
         catch (SocketException)
         {
             Message.Text = "无法监听端口 49213。请关闭其他实例，或刷新本机地址后重试。";
         }
-        catch (Exception error) when (error is IOException or System.Security.Cryptography.CryptographicException)
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.Security.Cryptography.CryptographicException)
         {
             Message.Text = "无法启动加密连接，请重试。";
         }
@@ -95,18 +126,64 @@ public partial class MainWindow : Window
         var previous = session;
         session = null;
         previous?.Dispose();
-        previewActive = false;
-        Shutter.IsEnabled = false;
-        Preview.Source = null;
-        EmptyPreview.Visibility = Visibility.Visible;
-        EmptyHint.Text = "启动局域网连接后即可配对";
-        virtualFeed?.Publish(null);
-        PairingLabel.Text = "—";
-        PairHint.Text = "每次启动连接都会生成新配对码。";
+        waitingForLens = false;
+        activeLensRevision = 0;
+        takingPhoto = false;
+        ClearPreview("启动局域网连接后即可接收画面");
+        connectionRequest = null;
+        ApprovalButtons.Visibility = Visibility.Collapsed;
+        LensPanel.Visibility = Visibility.Collapsed;
+        LensBox.ItemsSource = null;
+        ConnectionHint.Text = "两端接入同一局域网，在手机端输入本机地址。";
         AddressBox.IsEnabled = RefreshButton.IsEnabled = true;
         ConnectButton.Content = "启动连接";
         Message.Text = reason;
         SetStatus("未连接", "#A7B8C1");
+    }
+
+    private void AllowConnection(object sender, RoutedEventArgs e) => connectionRequest?.Decision.TrySetResult(true);
+
+    private void DeclineConnection(object sender, RoutedEventArgs e) => connectionRequest?.Decision.TrySetResult(false);
+
+    private async void SelectLens(object sender, SelectionChangedEventArgs e)
+    {
+        if (updatingLens || LensBox.SelectedIndex < 0 || session is not LanSession active) return;
+        waitingForLens = true;
+        ClearPreview("正在切换镜头…");
+        StatusLabel.Text = "正在切换镜头";
+        try { await active.SelectLensAsync(LensBox.SelectedIndex); }
+        catch (Exception error) when (error is IOException or OperationCanceledException or ObjectDisposedException)
+        {
+            if (session == active)
+            {
+                waitingForLens = false;
+                Message.Text = "未能切换镜头，请重试。";
+            }
+        }
+    }
+
+    private void ClearPreview(string hint)
+    {
+        previewActive = false;
+        displayedFrames = 0;
+        frameIntervalStart = 0;
+        Shutter.IsEnabled = false;
+        Preview.Source = null;
+        EmptyPreview.Visibility = Visibility.Visible;
+        EmptyHint.Text = hint;
+        virtualFeed?.Publish(null);
+    }
+
+    private void UpdateFrameRate()
+    {
+        long now = Environment.TickCount64;
+        if (frameIntervalStart == 0) frameIntervalStart = now;
+        displayedFrames++;
+        long elapsed = now - frameIntervalStart;
+        if (elapsed < 1000) return;
+        StatusLabel.Text = $"实时预览 · {displayedFrames * 1000.0 / elapsed:0} fps";
+        frameIntervalStart = now;
+        displayedFrames = 0;
     }
 
     private void SetStatus(string label, string color)
@@ -118,7 +195,8 @@ public partial class MainWindow : Window
     private async void TakePhoto(object sender, RoutedEventArgs e)
     {
         var selected = session;
-        if (selected is null) return;
+        if (selected is null || takingPhoto) return;
+        takingPhoto = true;
         Shutter.IsEnabled = false;
         Message.Text = "正在拍照…";
         try
@@ -133,7 +211,14 @@ public partial class MainWindow : Window
         {
             Message.Text = error.Message;
         }
-        finally { Shutter.IsEnabled = previewActive; }
+        finally
+        {
+            if (session == selected)
+            {
+                takingPhoto = false;
+                Shutter.IsEnabled = previewActive;
+            }
+        }
     }
 
     private void OpenFolder(object sender, RoutedEventArgs e)
